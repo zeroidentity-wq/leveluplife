@@ -1,0 +1,38 @@
+package com.example.leveluplife.data.db
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface TaskDao {
+
+    @Query("SELECT * FROM tasks ORDER BY isCompleted ASC, deadlineTimestamp ASC")
+    fun getAllTasksFlow(): Flow<List<TaskEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTask(task: TaskEntity)
+
+    @Update
+    suspend fun updateTask(task: TaskEntity)
+
+    @Delete
+    suspend fun deleteTask(task: TaskEntity)
+
+    /**
+     * Returneaza task-urile nebifate cu deadline expirat intre [from] si [to].
+     * Folosit la catch-up penalty: intervalul dintre ultima sesiune si acum.
+     */
+    @Query(
+        "SELECT * FROM tasks " +
+        "WHERE isCompleted = 0 " +
+        "AND deadlineTimestamp IS NOT NULL " +
+        "AND deadlineTimestamp >= :from " +
+        "AND deadlineTimestamp < :to"
+    )
+    suspend fun getExpiredTasksBetween(from: Long, to: Long): List<TaskEntity>
+}
