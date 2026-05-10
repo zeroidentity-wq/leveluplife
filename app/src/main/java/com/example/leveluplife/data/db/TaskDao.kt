@@ -29,6 +29,9 @@ interface TaskDao {
     @Delete
     suspend fun deleteTask(task: TaskEntity)
 
+    @Query("SELECT * FROM tasks WHERE id = :id LIMIT 1")
+    suspend fun getTaskById(id: Long): TaskEntity?
+
     @Query(
         "SELECT * FROM tasks " +
         "WHERE isCompleted = 0 " +

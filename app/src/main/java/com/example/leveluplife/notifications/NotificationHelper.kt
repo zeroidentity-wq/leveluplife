@@ -6,7 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
+import com.example.leveluplife.data.model.TaskCategory
+import com.example.leveluplife.data.model.TaskDifficulty
 import java.util.Calendar
 
 object NotificationHelper {
@@ -42,7 +43,14 @@ object NotificationHelper {
         }
     }
 
-    fun scheduleDeadlineReminder(context: Context, taskId: Long, taskTitle: String, deadlineMs: Long) {
+    fun scheduleDeadlineReminder(
+        context: Context,
+        taskId: Long,
+        taskTitle: String,
+        deadlineMs: Long,
+        category: TaskCategory = TaskCategory.OTHER,
+        difficulty: TaskDifficulty = TaskDifficulty.NORMAL
+    ) {
         val triggerAt = deadlineMs - 3_600_000L // 1h before deadline
         if (triggerAt <= System.currentTimeMillis()) return
 
@@ -50,6 +58,8 @@ object NotificationHelper {
             putExtra(EXTRA_TASK_ID, taskId)
             putExtra(EXTRA_TASK_TITLE, taskTitle)
             putExtra(EXTRA_IS_DAILY, false)
+            putExtra(TaskReminderReceiver.EXTRA_TASK_CATEGORY, category.name)
+            putExtra(TaskReminderReceiver.EXTRA_TASK_DIFFICULTY, difficulty.name)
         }
         val pi = PendingIntent.getBroadcast(
             context,

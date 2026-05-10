@@ -266,7 +266,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val newId = taskDao.insertTaskReturningId(newTask)
                 if (nextDeadline != null) {
                     NotificationHelper.scheduleDeadlineReminder(
-                        getApplication(), newId, task.title, nextDeadline
+                        getApplication(), newId, task.title, nextDeadline, task.category, task.difficulty
                     )
                 }
             }
@@ -281,7 +281,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             if (entity.deadlineTimestamp != null) {
                 NotificationHelper.scheduleDeadlineReminder(
-                    getApplication(), id, entity.title, entity.deadlineTimestamp
+                    getApplication(), id, entity.title, entity.deadlineTimestamp, entity.category, entity.difficulty
                 )
             }
         }
@@ -296,7 +296,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (saved.deadlineTimestamp != null) {
                 NotificationHelper.scheduleDeadlineReminder(
-                    getApplication(), saved.id, saved.title, saved.deadlineTimestamp
+                    getApplication(), saved.id, saved.title, saved.deadlineTimestamp, saved.category, saved.difficulty
                 )
             }
         }
@@ -319,7 +319,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             taskDao.updateTask(task.copy(deadlineTimestamp = newDeadline))
             NotificationHelper.scheduleDeadlineReminder(
-                getApplication(), task.id, task.title, newDeadline
+                getApplication(), task.id, task.title, newDeadline, task.category, task.difficulty
             )
         }
     }
