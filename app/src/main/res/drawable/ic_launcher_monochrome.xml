@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Silueta sabie + sageata UP (alb solid pentru tematizare Android 13+) -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M54,6h6v6h-6zM48,12h6v6h-6zM54,12h6v6h-6zM60,12h6v6h-6zM54,18h6v6h-6zM54,24h6v6h-6zM48,30h18v6h-18zM42,36h30v6h-30zM48,42h18v30h-18zM36,72h42v6h-42zM30,78h54v6h-54zM48,84h18v12h-18zM42,96h30v6h-30z" />
+
+</vector>

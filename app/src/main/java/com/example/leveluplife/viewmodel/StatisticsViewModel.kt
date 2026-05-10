@@ -4,9 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.leveluplife.data.db.AppDatabase
-import com.example.leveluplife.data.db.TaskHistoryEntity
 import com.example.leveluplife.data.model.Achievement
 import com.example.leveluplife.data.model.Achievements
+import com.example.leveluplife.data.model.GameBalance
 import com.example.leveluplife.data.model.UserStats
 import com.example.leveluplife.data.prefs.AchievementsPreferences
 import com.example.leveluplife.data.prefs.UserStatsPreferences
@@ -16,15 +16,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class StatsData(
     val totalCompleted: Int = 0,
     val totalXpEarned: Int = 0,
     val categoryBreakdown: Map<String, Int> = emptyMap(),
-    val recentHistory: List<TaskHistoryEntity> = emptyList(),
+    val recentHistory: List<com.example.leveluplife.data.db.TaskHistoryEntity> = emptyList(),
     val userStats: UserStats = UserStats(),
     val unlockedAchievements: Set<String> = emptySet()
 )
+
+data class DailyXpEntry(val dateStr: String, val xp: Int)
 
 class StatisticsViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -38,6 +43,9 @@ class StatisticsViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _activeTasks = MutableStateFlow(listOf<com.example.leveluplife.data.db.TaskEntity>())
     val activeTasks: StateFlow<List<com.example.leveluplife.data.db.TaskEntity>> = _activeTasks.asStateFlow()
+
+    private val _dailyXpData = MutableStateFlow<List<DailyXpEntry>>(emptyList())
+    val dailyXpData: StateFlow<List<DailyXpEntry>> = _dailyXpData.asStateFlow()
 
     fun refresh() {
         viewModelScope.launch(Dispatchers.IO) {
@@ -59,6 +67,8 @@ class StatisticsViewModel(application: Application) : AndroidViewModel(applicati
                     unlockedAchievements = unlocked
                 )
             }
+
+            loadDailyXpDataInternal()
         }
     }
 
@@ -70,7 +80,21 @@ class StatisticsViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    /** Realiz arile definite, in ordinea lor, cu status unlocked. */
+    private suspend fun loadDailyXpDataInternal() {
+        val from    = System.currentTimeMillis() - 365L * GameBalance.MS_PER_DAY
+        val history = taskHistoryDao.getHistorySince(from)
+        val fmt     = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+
+        val grouped = history
+            .groupBy { fmt.format(Date(it.completedAt)) }
+            .map { (date, entries) -> DailyXpEntry(date, entries.sumOf { it.xpEarned }) }
+            .sortedBy { it.dateStr }
+
+        withContext(Dispatchers.Main) {
+            _dailyXpData.value = grouped
+        }
+    }
+
     fun allAchievements(unlocked: Set<String>): List<Pair<Achievement, Boolean>> =
         Achievements.ALL.map { it to (it.id in unlocked) }
 }

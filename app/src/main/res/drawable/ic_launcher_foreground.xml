@@ -1,30 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:pathData="M31,63.928c0,0 6.4,-11 12.1,-13.1c7.2,-2.6 26,-1.4 26,-1.4l38.1,38.1L107,108.928l-32,-1L31,63.928z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="85.84757"
-                android:endY="92.4963"
-                android:startX="42.9492"
-                android:startY="49.59793"
-                android:type="linear">
-                <item
-                    android:color="#44000000"
-                    android:offset="0.0" />
-                <item
-                    android:color="#00000000"
-                    android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path
-        android:fillColor="#FFFFFF"
-        android:fillType="nonZero"
-        android:pathData="M65.3,45.828l3.8,-6.6c0.2,-0.4 0.1,-0.9 -0.3,-1.1c-0.4,-0.2 -0.9,-0.1 -1.1,0.3l-3.9,6.7c-6.3,-2.8 -13.4,-2.8 -19.7,0l-3.9,-6.7c-0.2,-0.4 -0.7,-0.5 -1.1,-0.3C38.8,38.328 38.7,38.828 38.9,39.228l3.8,6.6C36.2,49.428 31.7,56.028 31,63.928h46C76.3,56.028 71.8,49.428 65.3,45.828zM43.4,57.328c-0.8,0 -1.5,-0.5 -1.8,-1.2c-0.3,-0.7 -0.1,-1.5 0.4,-2.1c0.5,-0.5 1.4,-0.7 2.1,-0.4c0.7,0.3 1.2,1 1.2,1.8C45.3,56.528 44.5,57.328 43.4,57.328L43.4,57.328zM64.6,57.328c-0.8,0 -1.5,-0.5 -1.8,-1.2s-0.1,-1.5 0.4,-2.1c0.5,-0.5 1.4,-0.7 2.1,-0.4c0.7,0.3 1.2,1 1.2,1.8C66.5,56.528 65.6,57.328 64.6,57.328L64.6,57.328z"
-        android:strokeWidth="1"
-        android:strokeColor="#00000000" />
+
+    <!-- Sageata UP (verde brilant — "level up" glow) — pixel size = 6 -->
+    <path android:fillColor="#FF33FF66"
+        android:pathData="M54,6h6v6h-6zM48,12h6v6h-6zM54,12h6v6h-6zM60,12h6v6h-6zM54,18h6v6h-6zM54,24h6v6h-6z" />
+
+    <!-- Highlight stanga lama (alb) -->
+    <path android:fillColor="#FFE8E8E8"
+        android:pathData="M48,30h6v6h-6zM42,36h6v6h-6zM48,36h6v6h-6zM48,42h6v6h-6zM48,48h6v6h-6zM48,54h6v6h-6zM48,60h6v6h-6zM48,66h6v6h-6z" />
+
+    <!-- Lama centru (argintiu) -->
+    <path android:fillColor="#FFB8B8B8"
+        android:pathData="M54,30h6v6h-6zM54,36h6v6h-6zM54,42h6v6h-6zM54,48h6v6h-6zM54,54h6v6h-6zM54,60h6v6h-6zM54,66h6v6h-6z" />
+
+    <!-- Shadow dreapta lama (gri inchis) -->
+    <path android:fillColor="#FF3A3A3A"
+        android:pathData="M60,30h6v6h-6zM60,36h6v6h-6zM66,36h6v6h-6zM60,42h6v6h-6zM60,48h6v6h-6zM60,54h6v6h-6zM60,60h6v6h-6zM60,66h6v6h-6z" />
+
+    <!-- Garda + pommel (auriu) -->
+    <path android:fillColor="#FFFFD700"
+        android:pathData="M36,72h6v6h-6zM42,72h6v6h-6zM48,72h6v6h-6zM54,72h6v6h-6zM60,72h6v6h-6zM66,72h6v6h-6zM72,72h6v6h-6zM30,78h6v6h-6zM36,78h6v6h-6zM72,78h6v6h-6zM78,78h6v6h-6zM42,96h6v6h-6zM48,96h6v6h-6zM54,96h6v6h-6zM60,96h6v6h-6zM66,96h6v6h-6z" />
+
+    <!-- Interior garda (portocaliu) -->
+    <path android:fillColor="#FFFF8800"
+        android:pathData="M42,78h6v6h-6zM48,78h6v6h-6zM54,78h6v6h-6zM60,78h6v6h-6zM66,78h6v6h-6z" />
+
+    <!-- Maner (maro inchis) -->
+    <path android:fillColor="#FF5C2E0E"
+        android:pathData="M48,84h6v6h-6zM54,84h6v6h-6zM60,84h6v6h-6zM48,90h6v6h-6zM54,90h6v6h-6zM60,90h6v6h-6z" />
+
+    <!-- Sparkle galben (steluta dreapta-sus) -->
+    <path android:fillColor="#FFFFCC00"
+        android:pathData="M84,30h6v6h-6zM78,30h6v6h-6zM90,30h6v6h-6zM84,24h6v6h-6zM84,36h6v6h-6z" />
+
+    <!-- Sparkle mic stanga-jos -->
+    <path android:fillColor="#FFFFCC00"
+        android:pathData="M18,72h3v3h-3zM21,75h3v3h-3z" />
+
 </vector>

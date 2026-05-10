@@ -55,6 +55,25 @@ class UserStatsPreferences(context: Context) {
 
     fun getLastLoginTimestamp(): Long = prefs.getLong(KEY_LAST_LOGIN, 0L)
 
+    fun saveLastBackupTimestamp(timestamp: Long) {
+        prefs.edit().putLong(KEY_LAST_BACKUP, timestamp).apply()
+    }
+
+    fun getLastBackupTimestamp(): Long = prefs.getLong(KEY_LAST_BACKUP, 0L)
+
+    fun saveDailyReminderTime(hour: Int, minute: Int) {
+        prefs.edit()
+            .putInt(KEY_REMINDER_HOUR, hour)
+            .putInt(KEY_REMINDER_MINUTE, minute)
+            .apply()
+    }
+
+    fun getDailyReminderTime(): Pair<Int, Int>? {
+        val hour = prefs.getInt(KEY_REMINDER_HOUR, -1)
+        if (hour == -1) return null
+        return hour to prefs.getInt(KEY_REMINDER_MINUTE, 0)
+    }
+
     companion object {
         private const val KEY_LEVEL             = "level"
         private const val KEY_CURRENT_XP        = "current_xp"
@@ -68,5 +87,8 @@ class UserStatsPreferences(context: Context) {
         private const val KEY_LAST_STREAK_DATE  = "last_streak_date"
         private const val KEY_BEST_STREAK       = "best_streak"
         private const val KEY_LAST_LOGIN        = "last_login_ts"
+        private const val KEY_LAST_BACKUP       = "last_backup_ts"
+        private const val KEY_REMINDER_HOUR     = "reminder_hour"
+        private const val KEY_REMINDER_MINUTE   = "reminder_minute"
     }
 }

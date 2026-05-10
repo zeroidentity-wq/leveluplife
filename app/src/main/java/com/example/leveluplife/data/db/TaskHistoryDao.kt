@@ -27,4 +27,10 @@ interface TaskHistoryDao {
 
     @Query("SELECT * FROM task_history ORDER BY completedAt DESC LIMIT :limit")
     suspend fun getRecentHistory(limit: Int = 10): List<TaskHistoryEntity>
+
+    @Query("SELECT * FROM task_history WHERE completedAt >= :from ORDER BY completedAt ASC")
+    suspend fun getHistorySince(from: Long): List<TaskHistoryEntity>
+
+    @Query("SELECT * FROM task_history ORDER BY completedAt DESC")
+    suspend fun getAllHistory(): List<TaskHistoryEntity>
 }

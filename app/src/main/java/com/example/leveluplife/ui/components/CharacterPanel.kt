@@ -31,7 +31,8 @@ import com.example.leveluplife.ui.theme.PixelYellow
 @Composable
 fun CharacterPanel(
     stats: UserStats,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    soundPlayer: SoundPlayer? = null
 ) {
     val hpPercent = stats.hp.toFloat() / stats.maxHp.coerceAtLeast(1)
     val isCritical = hpPercent < 0.30f
@@ -94,7 +95,14 @@ fun CharacterPanel(
 
                 StatBarRow(label = "HP", current = stats.hp,       max = stats.maxHp, color = hpBarColor)
                 Spacer(modifier = Modifier.height(4.dp))
-                StatBarRow(label = "XP", current = stats.currentXp, max = stats.maxXp, color = PixelYellow)
+                StatBarRow(
+                    label    = "XP",
+                    current  = stats.currentXp,
+                    max      = stats.maxXp,
+                    color    = PixelYellow,
+                    animated = true,
+                    onSegmentFilled = { soundPlayer?.playXpTick() }
+                )
 
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
@@ -171,26 +179,35 @@ private fun resolveCharacterClass(stats: UserStats, hpPercent: Float): String {
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun StatBarRow(label: String, current: Int, max: Int, color: Color) {
+private fun StatBarRow(
+    label: String,
+    current: Int,
+    max: Int,
+    color: Color,
+    animated: Boolean = false,
+    onSegmentFilled: (() -> Unit)? = null
+) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
     ) {
         Text(
-            text = label,
+            text       = label,
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
+            fontSize   = 10.sp,
             fontWeight = FontWeight.Bold,
-            color = color,
-            modifier = Modifier.width(24.dp)
+            color      = color,
+            modifier   = Modifier.width(24.dp)
         )
         PixelProgressBar(
-            current  = current,
-            max      = max,
-            color    = color,
-            height   = 12.dp,
-            segments = 16,
-            modifier = Modifier.weight(1f)
+            current         = current,
+            max             = max,
+            color           = color,
+            height          = 12.dp,
+            segments        = 16,
+            animated        = animated,
+            onSegmentFilled = onSegmentFilled,
+            modifier        = Modifier.weight(1f)
         )
     }
 }

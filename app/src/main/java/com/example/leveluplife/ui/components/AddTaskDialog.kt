@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
@@ -34,12 +37,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.leveluplife.data.db.TaskEntity
+import com.example.leveluplife.data.model.SubTask
+import com.example.leveluplife.data.model.SubTaskSerializer
 import com.example.leveluplife.data.model.TaskCategory
 import com.example.leveluplife.data.model.TaskDifficulty
+import com.example.leveluplife.data.model.TaskPriority
 import com.example.leveluplife.ui.theme.PixelBlack
 import com.example.leveluplife.ui.theme.PixelCyan
 import com.example.leveluplife.ui.theme.PixelDarkGray
 import com.example.leveluplife.ui.theme.PixelGray
+import com.example.leveluplife.ui.theme.PixelGold
 import com.example.leveluplife.ui.theme.PixelGreen
 import com.example.leveluplife.ui.theme.PixelOrange
 import com.example.leveluplife.ui.theme.PixelRed
@@ -47,16 +54,20 @@ import com.example.leveluplife.ui.theme.PixelWhite
 import java.util.Calendar
 import kotlin.math.ceil
 
+private val TaskCategory.icon8bit: String
+    get() = when (this) {
+        TaskCategory.LEARNING  -> "</>"
+        TaskCategory.SPORT     -> "<^>"
+        TaskCategory.HEALTH    -> "<+>"
+        TaskCategory.WORK      -> "<#>"
+        TaskCategory.CREATIVE  -> "<~>"
+        TaskCategory.OTHER     -> "<?>"
+    }
+
 @Composable
 fun AddTaskDialog(
     onDismiss: () -> Unit,
-    onConfirm: (
-        title: String,
-        category: TaskCategory,
-        deadlineMs: Long?,
-        difficulty: TaskDifficulty,
-        repeatIntervalDays: Int?
-    ) -> Unit,
+    onConfirm: (TaskEntity) -> Unit,
     initialTask: TaskEntity? = null
 ) {
     val isEditMode = initialTask != null
@@ -67,23 +78,36 @@ fun AddTaskDialog(
         maxOf(1, days)
     }
 
-    var title by remember { mutableStateOf(initialTask?.title ?: "") }
-    var selectedCategory by remember {
-        mutableStateOf(
-            initialTask?.let { t -> TaskCategory.entries.find { it.name == t.category } }
-                ?: TaskCategory.OTHER
-        )
+    var title       by remember { mutableStateOf(initialTask?.title ?: "") }
+    var description by remember { mutableStateOf(initialTask?.description ?: "") }
+    var selectedCategory  by remember { mutableStateOf(initialTask?.category ?: TaskCategory.OTHER) }
+    var selectedDifficulty by remember { mutableStateOf(initialTask?.difficulty ?: TaskDifficulty.NORMAL) }
+    var selectedPriority  by remember { mutableStateOf(initialTask?.priority ?: TaskPriority.NORMAL) }
+    var hasDeadline   by remember { mutableStateOf(initialTask?.deadlineTimestamp != null) }
+    var deadlineDays  by remember { mutableIntStateOf(initialDeadlineDays) }
+
+    // Recurrence
+    var recurMode by remember { mutableStateOf(
+        when {
+            initialTask?.repeatDaysOfWeek != null -> RecurMode.DAYS_OF_WEEK
+            initialTask?.repeatMonthlyDay != null -> RecurMode.MONTHLY
+            initialTask?.repeatIntervalDays != null -> RecurMode.INTERVAL
+            else -> RecurMode.NONE
+        }
+    ) }
+    var repeatDays     by remember { mutableIntStateOf(initialTask?.repeatIntervalDays ?: 7) }
+    var monthlyDay     by remember { mutableIntStateOf(initialTask?.repeatMonthlyDay ?: 1) }
+    var selectedDows   by remember { mutableStateOf(
+        initialTask?.repeatDaysOfWeek
+            ?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.toSet()
+            ?: emptySet()
+    ) }
+
+    // Sub-tasks
+    var subTasks by remember {
+        mutableStateOf(SubTaskSerializer.fromJson(initialTask?.subTasks).toMutableList())
     }
-    var selectedDifficulty by remember {
-        mutableStateOf(
-            initialTask?.let { t -> TaskDifficulty.entries.find { it.name == t.difficulty } }
-                ?: TaskDifficulty.NORMAL
-        )
-    }
-    var hasDeadline by remember { mutableStateOf(initialTask?.deadlineTimestamp != null) }
-    var deadlineDays by remember { mutableIntStateOf(initialDeadlineDays) }
-    var isRecurring by remember { mutableStateOf(initialTask?.repeatIntervalDays != null) }
-    var repeatDays by remember { mutableIntStateOf(initialTask?.repeatIntervalDays ?: 7) }
+    var newSubTaskText by remember { mutableStateOf("") }
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -92,8 +116,8 @@ fun AddTaskDialog(
                 .background(PixelDarkGray)
                 .border(width = 2.dp, color = PixelGreen)
                 .padding(16.dp)
+                .verticalScroll(rememberScrollState())
         ) {
-            // Antet
             Text(
                 text = if (isEditMode) ">>> EDITEAZA QUEST <<<" else ">>> NOU QUEST <<<",
                 fontFamily = FontFamily.Monospace,
@@ -102,49 +126,74 @@ fun AddTaskDialog(
                 color = PixelGreen
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Input titlu
+            // Titlu
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
-                label = {
-                    Text(text = "Titlu quest", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-                },
+                label = { Text("Titlu quest", fontFamily = FontFamily.Monospace, fontSize = 12.sp) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = PixelWhite),
-                colors = TextFieldDefaults.colors(
-                    focusedTextColor        = PixelWhite,
-                    unfocusedTextColor      = PixelWhite,
-                    focusedContainerColor   = PixelBlack,
-                    unfocusedContainerColor = PixelBlack,
-                    focusedIndicatorColor   = PixelGreen,
-                    unfocusedIndicatorColor = PixelGray,
-                    focusedLabelColor       = PixelGreen,
-                    unfocusedLabelColor     = PixelGray,
-                    cursorColor             = PixelGreen
-                )
+                colors = pixelTextFieldColors()
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Selectie categorie
-            Text(text = "Tip quest:", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = PixelWhite)
+            // Descriere (optional)
+            OutlinedTextField(
+                value = description,
+                onValueChange = { description = it },
+                label = { Text("Descriere (optional)", fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 3,
+                textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = PixelWhite.copy(alpha = 0.85f)),
+                colors = pixelTextFieldColors()
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Prioritate
+            Text("Prioritate:", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = PixelWhite)
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TaskPriority.entries.forEach { pri ->
+                    val isSelected = pri == selectedPriority
+                    val color = when (pri) {
+                        TaskPriority.LOW    -> PixelGray
+                        TaskPriority.NORMAL -> PixelGreen
+                        TaskPriority.HIGH   -> PixelRed
+                    }
+                    val label = when (pri) {
+                        TaskPriority.LOW    -> "[v] ${pri.displayName}"
+                        TaskPriority.NORMAL -> "[-] ${pri.displayName}"
+                        TaskPriority.HIGH   -> "[^] ${pri.displayName}"
+                    }
+                    Text(
+                        text = label,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        color = if (isSelected) PixelBlack else color,
+                        modifier = Modifier
+                            .background(if (isSelected) color else Color.Transparent)
+                            .border(1.dp, color)
+                            .clickable { selectedPriority = pri }
+                            .padding(horizontal = 7.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Categorie
+            Text("Tip quest:", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = PixelWhite)
             Spacer(modifier = Modifier.height(6.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(TaskCategory.entries) { category ->
                     val isSelected = category == selectedCategory
-                    val icon = when (category) {
-                        TaskCategory.LEARNING -> "[>>]"
-                        TaskCategory.SPORT    -> "[**]"
-                        TaskCategory.HEALTH   -> "[++]"
-                        TaskCategory.WORK     -> "[##]"
-                        TaskCategory.CREATIVE -> "[~~]"
-                        TaskCategory.OTHER    -> "[??]"
-                    }
                     Text(
-                        text = "$icon ${category.displayName}",
+                        text = "${category.icon8bit} ${category.displayName}",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         color = if (isSelected) PixelBlack else PixelCyan,
@@ -157,10 +206,10 @@ fun AddTaskDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Selectie dificultate
-            Text(text = "Dificultate:", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = PixelWhite)
+            // Dificultate
+            Text("Dificultate:", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = PixelWhite)
             Spacer(modifier = Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TaskDifficulty.entries.forEach { diff ->
@@ -171,9 +220,9 @@ fun AddTaskDialog(
                         TaskDifficulty.HARD   -> PixelOrange
                     }
                     val label = when (diff) {
-                        TaskDifficulty.EASY   -> "[<] ${diff.displayName}"
-                        TaskDifficulty.NORMAL -> "[-] ${diff.displayName}"
-                        TaskDifficulty.HARD   -> "[!] ${diff.displayName}"
+                        TaskDifficulty.EASY   -> "[E] ${diff.displayName}"
+                        TaskDifficulty.NORMAL -> "[N] ${diff.displayName}"
+                        TaskDifficulty.HARD   -> "[H!] ${diff.displayName}"
                     }
                     Text(
                         text = label,
@@ -189,22 +238,81 @@ fun AddTaskDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // B5: Avertisment deadline expirat (la editare)
-            if (isEditMode && initialTask?.deadlineTimestamp != null
-                && initialTask.deadlineTimestamp < System.currentTimeMillis()
+            // Sub-tasks
+            Text("Sub-tasks (checklist):", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = PixelWhite)
+            Spacer(modifier = Modifier.height(6.dp))
+
+            subTasks.forEachIndexed { index, st ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(14.dp)
+                            .border(1.dp, if (st.done) PixelGreen else PixelGray)
+                            .background(if (st.done) PixelGreen.copy(alpha = 0.3f) else Color.Transparent)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = st.title,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = if (st.done) PixelGray else PixelWhite.copy(alpha = 0.9f),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "[X]",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        color = PixelRed.copy(alpha = 0.6f),
+                        modifier = Modifier
+                            .clickable { subTasks = subTasks.toMutableList().apply { removeAt(index) } }
+                            .padding(4.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = newSubTaskText,
+                    onValueChange = { newSubTaskText = it },
+                    placeholder = { Text("Adauga sub-task...", fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = PixelWhite),
+                    colors = pixelTextFieldColors()
+                )
                 Text(
-                    text = "!! Deadline expirat — seteaza unul nou",
+                    text = "[+]",
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    color = PixelRed
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    color = if (newSubTaskText.isNotBlank()) PixelGreen else PixelGray,
+                    modifier = Modifier
+                        .clickable(enabled = newSubTaskText.isNotBlank()) {
+                            subTasks = subTasks.toMutableList().apply { add(SubTask(newSubTaskText.trim(), false)) }
+                            newSubTaskText = ""
+                        }
+                        .padding(6.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Avertisment deadline expirat
+            if (isEditMode && initialTask?.deadlineTimestamp != null
+                && initialTask.deadlineTimestamp < System.currentTimeMillis()
+            ) {
+                Text("!! Deadline expirat — seteaza unul nou", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = PixelRed)
+                Spacer(modifier = Modifier.height(4.dp))
+            }
 
             // Toggle deadline
             Row(
@@ -218,70 +326,90 @@ fun AddTaskDialog(
                         .background(if (hasDeadline) PixelGreen else Color.Transparent)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(text = "Adauga deadline", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = PixelWhite)
+                Text("Adauga deadline", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = PixelWhite)
             }
 
             if (hasDeadline) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    Text("[-]", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = PixelRed,
+                        modifier = Modifier.clickable { if (deadlineDays > 1) deadlineDays-- }.padding(4.dp))
+                    Text("$deadlineDays ${if (deadlineDays == 1) "zi" else "zile"}",
+                        fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = PixelWhite)
+                    Text("[+]", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = PixelGreen,
+                        modifier = Modifier.clickable { if (deadlineDays < 365) deadlineDays++ }.padding(4.dp))
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Recurenta
+            Text("Recurenta:", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = PixelWhite)
+            Spacer(modifier = Modifier.height(6.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(RecurMode.entries) { mode ->
+                    val isSelected = recurMode == mode
                     Text(
-                        text = "[-]", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp, color = PixelRed,
-                        modifier = Modifier.clickable { if (deadlineDays > 1) deadlineDays-- }.padding(4.dp)
-                    )
-                    Text(
-                        text = "$deadlineDays ${if (deadlineDays == 1) "zi" else "zile"}",
-                        fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = PixelWhite
-                    )
-                    Text(
-                        text = "[+]", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp, color = PixelGreen,
-                        modifier = Modifier.clickable { if (deadlineDays < 365) deadlineDays++ }.padding(4.dp)
+                        text = mode.label,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        color = if (isSelected) PixelBlack else PixelCyan,
+                        modifier = Modifier
+                            .background(if (isSelected) PixelCyan else Color.Transparent)
+                            .border(1.dp, PixelCyan)
+                            .clickable { recurMode = mode }
+                            .padding(horizontal = 7.dp, vertical = 5.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Toggle recurent
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.clickable { isRecurring = !isRecurring }
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(16.dp)
-                        .border(2.dp, PixelCyan)
-                        .background(if (isRecurring) PixelCyan else Color.Transparent)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(text = "Quest recurent", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = PixelWhite)
-            }
-
-            if (isRecurring) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "[-]", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp, color = PixelRed,
-                        modifier = Modifier.clickable { if (repeatDays > 1) repeatDays-- }.padding(4.dp)
-                    )
-                    Text(
-                        text = "repeta la $repeatDays ${if (repeatDays == 1) "zi" else "zile"}",
-                        fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = PixelCyan
-                    )
-                    Text(
-                        text = "[+]", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp, color = PixelGreen,
-                        modifier = Modifier.clickable { if (repeatDays < 365) repeatDays++ }.padding(4.dp)
-                    )
+            when (recurMode) {
+                RecurMode.INTERVAL -> {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("[-]", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = PixelRed,
+                            modifier = Modifier.clickable { if (repeatDays > 1) repeatDays-- }.padding(4.dp))
+                        Text("la $repeatDays ${if (repeatDays == 1) "zi" else "zile"}", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = PixelCyan)
+                        Text("[+]", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = PixelGreen,
+                            modifier = Modifier.clickable { if (repeatDays < 365) repeatDays++ }.padding(4.dp))
+                    }
                 }
+                RecurMode.DAYS_OF_WEEK -> {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val days = listOf(2 to "Lu", 3 to "Ma", 4 to "Mi", 5 to "Jo", 6 to "Vi", 7 to "Sa", 1 to "Du")
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        days.forEach { (dow, label) ->
+                            val sel = dow in selectedDows
+                            Text(
+                                text = label,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                color = if (sel) PixelBlack else PixelCyan,
+                                modifier = Modifier
+                                    .background(if (sel) PixelCyan else Color.Transparent)
+                                    .border(1.dp, PixelCyan)
+                                    .clickable {
+                                        selectedDows = if (sel) selectedDows - dow else selectedDows + dow
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+                RecurMode.MONTHLY -> {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("[-]", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = PixelRed,
+                            modifier = Modifier.clickable { if (monthlyDay > 1) monthlyDay-- }.padding(4.dp))
+                        Text("ziua $monthlyDay a lunii", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = PixelCyan)
+                        Text("[+]", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = PixelGreen,
+                            modifier = Modifier.clickable { if (monthlyDay < 28) monthlyDay++ }.padding(4.dp))
+                    }
+                }
+                RecurMode.NONE -> {}
             }
 
             Spacer(modifier = Modifier.height(18.dp))
@@ -291,10 +419,7 @@ fun AddTaskDialog(
                 Text(
                     text = "[ CANCEL ]",
                     fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = PixelRed,
-                    modifier = Modifier
-                        .border(1.dp, PixelRed)
-                        .clickable { onDismiss() }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                    modifier = Modifier.border(1.dp, PixelRed).clickable { onDismiss() }.padding(horizontal = 10.dp, vertical = 6.dp)
                 )
                 val canConfirm = title.isNotBlank()
                 Text(
@@ -313,13 +438,23 @@ fun AddTaskDialog(
                                     set(Calendar.SECOND, 59)
                                 }.timeInMillis
                             } else null
-                            onConfirm(
-                                title.trim(),
-                                selectedCategory,
-                                deadlineMs,
-                                selectedDifficulty,
-                                if (isRecurring) repeatDays else null
+
+                            val entity = (initialTask ?: TaskEntity(
+                                title = "", category = TaskCategory.OTHER, deadlineTimestamp = null
+                            )).copy(
+                                title              = title.trim(),
+                                description        = description.trim().ifBlank { null },
+                                category           = selectedCategory,
+                                difficulty         = selectedDifficulty,
+                                priority           = selectedPriority,
+                                deadlineTimestamp  = deadlineMs,
+                                subTasks           = SubTaskSerializer.toJson(subTasks).ifBlank { null },
+                                repeatIntervalDays = if (recurMode == RecurMode.INTERVAL) repeatDays else null,
+                                repeatDaysOfWeek   = if (recurMode == RecurMode.DAYS_OF_WEEK && selectedDows.isNotEmpty())
+                                    selectedDows.sorted().joinToString(",") else null,
+                                repeatMonthlyDay   = if (recurMode == RecurMode.MONTHLY) monthlyDay else null
                             )
+                            onConfirm(entity)
                         }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 )
@@ -327,3 +462,23 @@ fun AddTaskDialog(
         }
     }
 }
+
+private enum class RecurMode(val label: String) {
+    NONE("Fara"),
+    INTERVAL("La N zile"),
+    DAYS_OF_WEEK("Zile sapt."),
+    MONTHLY("Lunar")
+}
+
+@Composable
+private fun pixelTextFieldColors() = TextFieldDefaults.colors(
+    focusedTextColor        = PixelWhite,
+    unfocusedTextColor      = PixelWhite,
+    focusedContainerColor   = PixelBlack,
+    unfocusedContainerColor = PixelBlack,
+    focusedIndicatorColor   = PixelGreen,
+    unfocusedIndicatorColor = PixelGray,
+    focusedLabelColor       = PixelGreen,
+    unfocusedLabelColor     = PixelGray,
+    cursorColor             = PixelGreen
+)

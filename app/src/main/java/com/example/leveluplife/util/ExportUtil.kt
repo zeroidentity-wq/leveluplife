@@ -33,6 +33,7 @@ fun buildExportIntent(
             put("strength",      userStats.strength)
             put("health",        userStats.health)
             put("currentStreak", userStats.currentStreak)
+            put("lastStreakDate",userStats.lastStreakDate)
             put("bestStreak",    userStats.bestStreak)
         })
         put("taskHistory", JSONArray().apply {
@@ -49,10 +50,15 @@ fun buildExportIntent(
             activeTasks.forEach { t ->
                 put(JSONObject().apply {
                     put("title",             t.title)
-                    put("category",          t.category)
-                    put("difficulty",        t.difficulty)
+                    put("category",          t.category.name)
+                    put("difficulty",        t.difficulty.name)
+                    put("priority",          t.priority.name)
                     put("deadline",          t.deadlineTimestamp)
                     put("repeatIntervalDays",t.repeatIntervalDays)
+                    put("repeatDaysOfWeek",  t.repeatDaysOfWeek ?: "")
+                    put("repeatMonthlyDay",  t.repeatMonthlyDay)
+                    put("description",       t.description ?: "")
+                    put("subTasks",          t.subTasks ?: "")
                 })
             }
         })

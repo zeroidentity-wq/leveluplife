@@ -8,15 +8,21 @@ import com.example.leveluplife.data.db.TaskEntity
 import com.example.leveluplife.data.db.TaskHistoryEntity
 import com.example.leveluplife.data.model.Achievement
 import com.example.leveluplife.data.model.Achievements
+import com.example.leveluplife.data.model.GameBalance
+import com.example.leveluplife.data.model.GamificationRules
 import com.example.leveluplife.data.model.PenaltyInfo
-import com.example.leveluplife.data.model.StatType
+import com.example.leveluplife.data.model.RewardCalculator
+import com.example.leveluplife.data.model.StreakCalculator
+import com.example.leveluplife.data.model.SubTaskSerializer
 import com.example.leveluplife.data.model.TaskCategory
 import com.example.leveluplife.data.model.TaskDifficulty
+import com.example.leveluplife.data.model.TaskPriority
 import com.example.leveluplife.data.model.UserStats
 import com.example.leveluplife.data.prefs.AchievementsPreferences
 import com.example.leveluplife.data.prefs.UserStatsPreferences
-import kotlinx.coroutines.delay
+import com.example.leveluplife.notifications.NotificationHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,11 +30,21 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import kotlin.math.roundToInt
+
+enum class SortOrder(val label: String) {
+    BY_PRIORITY("Prioritate"),
+    BY_DEADLINE("Deadline"),
+    BY_XP("XP"),
+    BY_CATEGORY("Categorie"),
+    BY_CREATION("Adaugare")
+}
 
 data class MainUiState(
     val tasks: List<TaskEntity> = emptyList(),
@@ -38,8 +54,16 @@ data class MainUiState(
     val pendingLevelUps: List<Int> = emptyList(),
     val pendingHpRegen: Int? = null,
     val pendingAchievements: List<Achievement> = emptyList(),
-    val categoryFilter: TaskCategory? = null
+    val categoryFilter: TaskCategory? = null,
+    val sortOrder: SortOrder = SortOrder.BY_PRIORITY,
+    val searchQuery: String = "",
+    val importResult: ImportResult? = null
 )
+
+sealed class ImportResult {
+    data class Success(val tasksRestored: Int) : ImportResult()
+    data class Error(val msg: String) : ImportResult()
+}
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -52,20 +76,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private val _categoryFilter = MutableStateFlow<TaskCategory?>(null)
+    private val _sortOrder      = MutableStateFlow(SortOrder.BY_PRIORITY)
+    private val _searchQuery    = MutableStateFlow("")
 
     init {
         loadUserStats()
         observeTasks()
         runCatchUpPenaltyCheck()
+        scheduleAutoBackupIfNeeded()
     }
 
-    // -------------------------------------------------------------------------
+    // ─────────────────────────────────────────────────────────────────────────
     // Initializare
-    // -------------------------------------------------------------------------
+    // ─────────────────────────────────────────────────────────────────────────
 
     private fun loadUserStats() {
         val stats = userPrefs.loadUserStats()
-        val fixedMaxHp = computeMaxHp(stats.level, stats.health)
+        val fixedMaxHp = GamificationRules.computeMaxHp(stats.level, stats.health)
         val corrected = if (fixedMaxHp != stats.maxHp) stats.copy(maxHp = fixedMaxHp) else stats
         if (fixedMaxHp != stats.maxHp) userPrefs.saveUserStats(corrected)
         _uiState.update { it.copy(userStats = corrected) }
@@ -73,10 +100,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun observeTasks() {
         viewModelScope.launch {
-            combine(taskDao.getAllTasksFlow(), _categoryFilter) { tasks, filter ->
-                if (filter == null) tasks else tasks.filter { it.category == filter.name }
-            }.collect { filteredTasks ->
-                _uiState.update { it.copy(tasks = filteredTasks, isLoading = false) }
+            combine(
+                taskDao.getAllTasksFlow(),
+                _categoryFilter,
+                _sortOrder,
+                _searchQuery
+            ) { tasks, filter, sort, query ->
+                var list = tasks
+                if (filter != null) list = list.filter { it.category == filter }
+                if (query.isNotBlank()) {
+                    val q = query.lowercase()
+                    list = list.filter {
+                        it.title.lowercase().contains(q) ||
+                        it.description?.lowercase()?.contains(q) == true
+                    }
+                }
+                val (done, active) = list.partition { it.isCompleted }
+                val sorted = when (sort) {
+                    SortOrder.BY_PRIORITY -> active.sortedWith(
+                        compareByDescending<TaskEntity> { it.priority.ordinal }
+                            .thenBy { it.deadlineTimestamp == null }
+                            .thenBy { it.deadlineTimestamp }
+                    )
+                    SortOrder.BY_DEADLINE -> active.sortedWith(
+                        compareBy<TaskEntity> { it.deadlineTimestamp == null }
+                            .thenBy { it.deadlineTimestamp }
+                    )
+                    SortOrder.BY_XP -> active.sortedByDescending {
+                        (it.category.xpReward * it.difficulty.multiplier).toInt()
+                    }
+                    SortOrder.BY_CATEGORY -> active.sortedBy { it.category.ordinal }
+                    SortOrder.BY_CREATION -> active.sortedBy { it.createdAt }
+                }
+                sorted + done
+            }.collect { filtered ->
+                _uiState.update { it.copy(tasks = filtered, isLoading = false) }
             }
         }
     }
@@ -90,7 +148,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val expiredTasks = taskDao.getExpiredTasksBetween(from = lastLogin, to = now)
 
                 if (expiredTasks.isNotEmpty()) {
-                    val hpLost = expiredTasks.size * HP_PENALTY_PER_MISSED_TASK
+                    val hpLost       = expiredTasks.size * GameBalance.HP_PENALTY_PER_MISSED_TASK
                     val currentStats = _uiState.value.userStats
                     val updatedStats = currentStats.copy(hp = maxOf(0, currentStats.hp - hpLost))
                     userPrefs.saveUserStats(updatedStats)
@@ -100,10 +158,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 } else {
-                    val daysElapsed = ((now - lastLogin) / MS_PER_DAY).toInt()
+                    val daysElapsed = ((now - lastLogin) / GameBalance.MS_PER_DAY).toInt()
                     if (daysElapsed > 0) {
                         val currentStats = _uiState.value.userStats
-                        val hpGained = minOf(daysElapsed * HP_REGEN_PER_DAY, currentStats.maxHp - currentStats.hp)
+                        val hpGained     = minOf(
+                            daysElapsed * GameBalance.HP_REGEN_PER_DAY,
+                            currentStats.maxHp - currentStats.hp
+                        )
                         if (hpGained > 0) {
                             val updatedStats = currentStats.copy(hp = currentStats.hp + hpGained)
                             userPrefs.saveUserStats(updatedStats)
@@ -119,52 +180,68 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // -------------------------------------------------------------------------
+    private fun scheduleAutoBackupIfNeeded() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val lastBackup = userPrefs.getLastBackupTimestamp()
+            if (System.currentTimeMillis() - lastBackup < GameBalance.MS_PER_DAY) return@launch
+
+            val stats   = userPrefs.loadUserStats()
+            val history = taskHistoryDao.getAllHistory()
+            val active  = taskDao.getAllTasksOnce()
+
+            performAutoBackup(stats, history, active)
+            userPrefs.saveLastBackupTimestamp(System.currentTimeMillis())
+        }
+    }
+
+    private fun performAutoBackup(
+        stats: UserStats,
+        history: List<TaskHistoryEntity>,
+        active: List<TaskEntity>
+    ) {
+        val ctx  = getApplication<Application>()
+        val dir  = File(ctx.getExternalFilesDir(null), "LevelUPLife_Backups")
+        dir.mkdirs()
+
+        val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+        val file    = File(dir, "backup_$dateStr.json")
+        if (file.exists()) return
+
+        file.writeText(buildBackupJson(stats, history, active))
+
+        dir.listFiles()
+            ?.filter { it.name.startsWith("backup_") && it.name.endsWith(".json") }
+            ?.sortedByDescending { it.name }
+            ?.drop(7)
+            ?.forEach { it.delete() }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Actiuni utilizator
-    // -------------------------------------------------------------------------
+    // ─────────────────────────────────────────────────────────────────────────
 
     fun completeTask(task: TaskEntity) {
         if (task.isCompleted) return
         viewModelScope.launch(Dispatchers.IO) {
             taskDao.updateTask(task.copy(isCompleted = true))
 
-            val category   = TaskCategory.entries.find { it.name == task.category } ?: TaskCategory.OTHER
-            val difficulty = TaskDifficulty.entries.find { it.name == task.difficulty } ?: TaskDifficulty.NORMAL
-            val xpEarned   = (category.xpReward * difficulty.multiplier).roundToInt()
-
-            val currentStats = _uiState.value.userStats
-            val withReward   = applyReward(currentStats, category, xpEarned)
-
-            // G1: Streak
-            val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-            val today      = dateFormat.format(Date())
-            val yesterday  = dateFormat.format(
-                Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, -1) }.time
-            )
-            val newStreak = when (currentStats.lastStreakDate) {
-                today     -> currentStats.currentStreak
-                yesterday -> currentStats.currentStreak + 1
-                else      -> 1
-            }
-            val newBestStreak = maxOf(withReward.bestStreak, newStreak)
-            val updatedStats  = withReward.copy(
-                currentStreak = newStreak,
-                lastStreakDate = today,
-                bestStreak    = newBestStreak
-            )
+            val reward       = RewardCalculator.apply(_uiState.value.userStats, task.category, task.difficulty)
+            val updatedStats = applyStreak(reward.updatedStats)
             userPrefs.saveUserStats(updatedStats)
 
-            // A1: Salveaza in istoricul de completari
             taskHistoryDao.insertHistory(
-                TaskHistoryEntity(title = task.title, category = task.category, xpEarned = xpEarned)
+                TaskHistoryEntity(title = task.title, category = task.category.name, xpEarned = reward.xpEarned)
             )
 
-            val levelsGained = if (updatedStats.level > currentStats.level)
-                (currentStats.level + 1..updatedStats.level).toList()
+            val levelsGained = if (updatedStats.level > _uiState.value.userStats.level)
+                (_uiState.value.userStats.level + 1..updatedStats.level).toList()
             else emptyList()
 
-            // G5: Verifica achievements
-            val newAchievements = checkAchievements(updatedStats, difficulty)
+            val newAchievements = checkAchievements(updatedStats, task.difficulty)
+
+            if (task.deadlineTimestamp != null) {
+                NotificationHelper.cancelDeadlineReminder(getApplication(), task.id)
+            }
 
             withContext(Dispatchers.Main) {
                 _uiState.update {
@@ -176,68 +253,85 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            // Auto-delete dupa 2s
             delay(2_000)
 
-            // G3: Recurent
-            if (task.repeatIntervalDays != null) {
-                val baseDeadline = task.deadlineTimestamp ?: System.currentTimeMillis()
-                taskDao.insertTask(
-                    task.copy(
-                        id = 0,
-                        isCompleted = false,
-                        createdAt = System.currentTimeMillis(),
-                        deadlineTimestamp = baseDeadline + task.repeatIntervalDays * MS_PER_DAY
-                    )
+            if (task.repeatIntervalDays != null || task.repeatDaysOfWeek != null || task.repeatMonthlyDay != null) {
+                val nextDeadline = computeNextDeadline(task)
+                val newTask = task.copy(
+                    id                = 0,
+                    isCompleted       = false,
+                    createdAt         = System.currentTimeMillis(),
+                    deadlineTimestamp = nextDeadline
                 )
+                val newId = taskDao.insertTaskReturningId(newTask)
+                if (nextDeadline != null) {
+                    NotificationHelper.scheduleDeadlineReminder(
+                        getApplication(), newId, task.title, nextDeadline
+                    )
+                }
             }
             taskDao.deleteTask(task)
         }
     }
 
-    fun addTask(
-        title: String,
-        category: TaskCategory,
-        deadlineTimestamp: Long?,
-        difficulty: TaskDifficulty = TaskDifficulty.NORMAL,
-        repeatIntervalDays: Int? = null
-    ) {
+    fun addTask(entity: TaskEntity) {
         viewModelScope.launch(Dispatchers.IO) {
-            taskDao.insertTask(
-                TaskEntity(
-                    title = title,
-                    category = category.name,
-                    deadlineTimestamp = deadlineTimestamp,
-                    difficulty = difficulty.name,
-                    repeatIntervalDays = repeatIntervalDays
-                )
+            val id = taskDao.insertTaskReturningId(
+                entity.copy(id = 0, createdAt = System.currentTimeMillis())
             )
+            if (entity.deadlineTimestamp != null) {
+                NotificationHelper.scheduleDeadlineReminder(
+                    getApplication(), id, entity.title, entity.deadlineTimestamp
+                )
+            }
         }
     }
 
-    fun editTask(
-        task: TaskEntity,
-        title: String,
-        category: TaskCategory,
-        deadline: Long?,
-        difficulty: TaskDifficulty,
-        repeatIntervalDays: Int?
-    ) {
+    fun updateTask(original: TaskEntity, updated: TaskEntity) {
         viewModelScope.launch(Dispatchers.IO) {
-            taskDao.updateTask(
-                task.copy(
-                    title = title,
-                    category = category.name,
-                    deadlineTimestamp = deadline,
-                    difficulty = difficulty.name,
-                    repeatIntervalDays = repeatIntervalDays
+            val saved = updated.copy(id = original.id, createdAt = original.createdAt)
+            taskDao.updateTask(saved)
+            if (original.deadlineTimestamp != null) {
+                NotificationHelper.cancelDeadlineReminder(getApplication(), original.id)
+            }
+            if (saved.deadlineTimestamp != null) {
+                NotificationHelper.scheduleDeadlineReminder(
+                    getApplication(), saved.id, saved.title, saved.deadlineTimestamp
                 )
-            )
+            }
         }
     }
 
     fun deleteTask(task: TaskEntity) {
-        viewModelScope.launch(Dispatchers.IO) { taskDao.deleteTask(task) }
+        viewModelScope.launch(Dispatchers.IO) {
+            if (task.deadlineTimestamp != null) {
+                NotificationHelper.cancelDeadlineReminder(getApplication(), task.id)
+            }
+            taskDao.deleteTask(task)
+        }
+    }
+
+    fun snoozeTask(task: TaskEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val newDeadline = (task.deadlineTimestamp ?: System.currentTimeMillis()) + GameBalance.MS_PER_DAY
+            if (task.deadlineTimestamp != null) {
+                NotificationHelper.cancelDeadlineReminder(getApplication(), task.id)
+            }
+            taskDao.updateTask(task.copy(deadlineTimestamp = newDeadline))
+            NotificationHelper.scheduleDeadlineReminder(
+                getApplication(), task.id, task.title, newDeadline
+            )
+        }
+    }
+
+    fun toggleSubTask(task: TaskEntity, subTaskIndex: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val subs = SubTaskSerializer.fromJson(task.subTasks).toMutableList()
+            if (subTaskIndex in subs.indices) {
+                subs[subTaskIndex] = subs[subTaskIndex].copy(done = !subs[subTaskIndex].done)
+                taskDao.updateTask(task.copy(subTasks = SubTaskSerializer.toJson(subs)))
+            }
+        }
     }
 
     fun setFilter(category: TaskCategory?) {
@@ -245,32 +339,89 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(categoryFilter = category) }
     }
 
-    fun dismissPenalty()     { _uiState.update { it.copy(pendingPenalty = null) } }
-    fun dismissLevelUp()     { _uiState.update { it.copy(pendingLevelUps = it.pendingLevelUps.drop(1)) } }
-    fun dismissHpRegen()     { _uiState.update { it.copy(pendingHpRegen = null) } }
-    fun dismissAchievement() { _uiState.update { it.copy(pendingAchievements = it.pendingAchievements.drop(1)) } }
+    fun setSortOrder(order: SortOrder) {
+        _sortOrder.value = order
+        _uiState.update { it.copy(sortOrder = order) }
+    }
 
-    // -------------------------------------------------------------------------
-    // Gamificare
-    // -------------------------------------------------------------------------
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+        _uiState.update { it.copy(searchQuery = query) }
+    }
 
-    private fun applyReward(stats: UserStats, category: TaskCategory, xpAmount: Int): UserStats {
-        var xp    = stats.currentXp + xpAmount
-        var level = stats.level
-        var maxXp = stats.maxXp
+    fun importBackup(jsonString: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val root    = JSONObject(jsonString)
+                val statsJs = root.getJSONObject("userStats")
+                val stats   = UserStats(
+                    level        = statsJs.getInt("level"),
+                    currentXp    = statsJs.getInt("currentXp"),
+                    maxXp        = statsJs.getInt("maxXp"),
+                    hp           = statsJs.getInt("hp"),
+                    maxHp        = statsJs.getInt("maxHp"),
+                    intelligence = statsJs.optInt("intelligence", 10),
+                    strength     = statsJs.optInt("strength", 10),
+                    health       = statsJs.optInt("health", 10),
+                    currentStreak   = statsJs.optInt("currentStreak", 0),
+                    lastStreakDate   = statsJs.optString("lastStreakDate", ""),
+                    bestStreak      = statsJs.optInt("bestStreak", 0)
+                )
+                userPrefs.saveUserStats(stats)
 
-        while (xp >= maxXp) { xp -= maxXp; level++; maxXp = level * 100 }
+                val tasksArr = root.optJSONArray("activeTasks") ?: JSONArray()
+                var count = 0
+                for (i in 0 until tasksArr.length()) {
+                    val t = tasksArr.getJSONObject(i)
+                    val cat  = TaskCategory.entries.find { it.name == t.optString("category") } ?: TaskCategory.OTHER
+                    val diff = TaskDifficulty.entries.find { it.name == t.optString("difficulty") } ?: TaskDifficulty.NORMAL
+                    val pri  = TaskPriority.entries.find { it.name == t.optString("priority") } ?: TaskPriority.NORMAL
+                    taskDao.insertTask(
+                        TaskEntity(
+                            title              = t.getString("title"),
+                            category           = cat,
+                            difficulty         = diff,
+                            priority           = pri,
+                            deadlineTimestamp  = t.optLong("deadline").takeIf { it > 0 },
+                            repeatIntervalDays = t.optInt("repeatIntervalDays", 0).takeIf { it > 0 },
+                            description        = t.optString("description").ifBlank { null },
+                            subTasks           = t.optString("subTasks").ifBlank { null }
+                        )
+                    )
+                    count++
+                }
 
-        val intelligence = stats.intelligence + if (category.statBonus == StatType.INTELLIGENCE) category.statBonusValue else 0
-        val strength     = stats.strength     + if (category.statBonus == StatType.STRENGTH)     category.statBonusValue else 0
-        val health       = stats.health       + if (category.statBonus == StatType.HEALTH)       category.statBonusValue else 0
-        val newMaxHp     = computeMaxHp(level, health)
-        val newHp        = minOf(newMaxHp, stats.hp + category.hpRestore)
+                withContext(Dispatchers.Main) {
+                    loadUserStats()
+                    _uiState.update { it.copy(importResult = ImportResult.Success(count)) }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    _uiState.update { it.copy(importResult = ImportResult.Error(e.message ?: "Eroare necunoscuta")) }
+                }
+            }
+        }
+    }
 
+    fun dismissImportResult() { _uiState.update { it.copy(importResult = null) } }
+    fun dismissPenalty()      { _uiState.update { it.copy(pendingPenalty = null) } }
+    fun dismissLevelUp()      { _uiState.update { it.copy(pendingLevelUps = it.pendingLevelUps.drop(1)) } }
+    fun dismissHpRegen()      { _uiState.update { it.copy(pendingHpRegen = null) } }
+    fun dismissAchievement()  { _uiState.update { it.copy(pendingAchievements = it.pendingAchievements.drop(1)) } }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Helpers private
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private fun applyStreak(stats: UserStats): UserStats {
+        val fmt       = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val today     = fmt.format(Date())
+        val yesterday = fmt.format(Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, -1) }.time)
+        val newStreak = StreakCalculator.compute(stats.currentStreak, stats.lastStreakDate, today, yesterday)
         return stats.copy(
-            level = level, currentXp = xp, maxXp = maxXp,
-            intelligence = intelligence, strength = strength, health = health,
-            maxHp = newMaxHp, hp = newHp
+            currentStreak  = newStreak,
+            lastStreakDate = today,
+            bestStreak     = maxOf(stats.bestStreak, newStreak)
         )
     }
 
@@ -300,12 +451,92 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return unlocked
     }
 
-    private fun computeMaxHp(level: Int, vitality: Int): Int =
-        100 + (level - 1) * 10 + (vitality - 10) * 2
+    private fun computeNextDeadline(task: TaskEntity): Long? {
+        val base = task.deadlineTimestamp ?: System.currentTimeMillis()
+        return when {
+            task.repeatIntervalDays != null ->
+                base + task.repeatIntervalDays * GameBalance.MS_PER_DAY
 
-    companion object {
-        private const val HP_PENALTY_PER_MISSED_TASK = 10
-        private const val HP_REGEN_PER_DAY           = 15
-        private const val MS_PER_DAY                 = 86_400_000L
+            task.repeatDaysOfWeek != null -> {
+                val targetDays = task.repeatDaysOfWeek.split(",").mapNotNull { it.trim().toIntOrNull() }
+                if (targetDays.isEmpty()) return null
+                val cal = Calendar.getInstance().apply { timeInMillis = base + GameBalance.MS_PER_DAY }
+                repeat(7) {
+                    if (cal.get(Calendar.DAY_OF_WEEK) in targetDays) return cal.timeInMillis
+                    cal.add(Calendar.DAY_OF_MONTH, 1)
+                }
+                null
+            }
+
+            task.repeatMonthlyDay != null -> {
+                val cal = Calendar.getInstance().apply { timeInMillis = base }
+                cal.add(Calendar.MONTH, 1)
+                cal.set(Calendar.DAY_OF_MONTH, minOf(task.repeatMonthlyDay, cal.getActualMaximum(Calendar.DAY_OF_MONTH)))
+                cal.set(Calendar.HOUR_OF_DAY, 23); cal.set(Calendar.MINUTE, 59); cal.set(Calendar.SECOND, 59)
+                cal.timeInMillis
+            }
+
+            else -> null
+        }
     }
+
+    private fun buildBackupJson(
+        stats: UserStats,
+        history: List<TaskHistoryEntity>,
+        active: List<TaskEntity>
+    ): String {
+        val ts = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
+        return JSONObject().apply {
+            put("exportDate", ts)
+            put("userStats", JSONObject().apply {
+                put("level",         stats.level)
+                put("currentXp",     stats.currentXp)
+                put("maxXp",         stats.maxXp)
+                put("hp",            stats.hp)
+                put("maxHp",         stats.maxHp)
+                put("intelligence",  stats.intelligence)
+                put("strength",      stats.strength)
+                put("health",        stats.health)
+                put("currentStreak", stats.currentStreak)
+                put("lastStreakDate",stats.lastStreakDate)
+                put("bestStreak",    stats.bestStreak)
+            })
+            put("taskHistory", JSONArray().apply {
+                history.forEach { h ->
+                    put(JSONObject().apply {
+                        put("title",       h.title)
+                        put("category",    h.category)
+                        put("xpEarned",    h.xpEarned)
+                        put("completedAt", h.completedAt)
+                    })
+                }
+            })
+            put("activeTasks", JSONArray().apply {
+                active.forEach { t ->
+                    put(JSONObject().apply {
+                        put("title",             t.title)
+                        put("category",          t.category.name)
+                        put("difficulty",        t.difficulty.name)
+                        put("priority",          t.priority.name)
+                        put("deadline",          t.deadlineTimestamp)
+                        put("repeatIntervalDays",t.repeatIntervalDays)
+                        put("description",       t.description ?: "")
+                        put("subTasks",          t.subTasks ?: "")
+                    })
+                }
+            })
+        }.toString(2)
+    }
+
+    // Quest templates predefinite
+    val questTemplates: List<TaskEntity> = listOf(
+        TaskEntity(title = "Workout matinal", category = TaskCategory.SPORT, difficulty = TaskDifficulty.HARD, repeatIntervalDays = 1, deadlineTimestamp = null),
+        TaskEntity(title = "Citit 30 min", category = TaskCategory.LEARNING, difficulty = TaskDifficulty.NORMAL, repeatIntervalDays = 1, deadlineTimestamp = null),
+        TaskEntity(title = "Meditatie 10 min", category = TaskCategory.HEALTH, difficulty = TaskDifficulty.EASY, repeatIntervalDays = 1, deadlineTimestamp = null),
+        TaskEntity(title = "Pomodoro 25 min", category = TaskCategory.WORK, difficulty = TaskDifficulty.NORMAL, deadlineTimestamp = null),
+        TaskEntity(title = "Jurnal zilnic", category = TaskCategory.CREATIVE, difficulty = TaskDifficulty.EASY, repeatIntervalDays = 1, deadlineTimestamp = null),
+        TaskEntity(title = "8 pahare de apa", category = TaskCategory.HEALTH, difficulty = TaskDifficulty.EASY, repeatIntervalDays = 1, deadlineTimestamp = null),
+        TaskEntity(title = "No social media 1h", category = TaskCategory.OTHER, difficulty = TaskDifficulty.HARD, deadlineTimestamp = null),
+        TaskEntity(title = "Stretching matinal", category = TaskCategory.SPORT, difficulty = TaskDifficulty.EASY, repeatIntervalDays = 1, deadlineTimestamp = null)
+    )
 }

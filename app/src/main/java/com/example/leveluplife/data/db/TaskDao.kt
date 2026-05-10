@@ -14,8 +14,14 @@ interface TaskDao {
     @Query("SELECT * FROM tasks ORDER BY isCompleted ASC, deadlineTimestamp ASC")
     fun getAllTasksFlow(): Flow<List<TaskEntity>>
 
+    @Query("SELECT * FROM tasks WHERE isCompleted = 0 ORDER BY createdAt DESC")
+    suspend fun getAllTasksOnce(): List<TaskEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTask(task: TaskEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTaskReturningId(task: TaskEntity): Long
 
     @Update
     suspend fun updateTask(task: TaskEntity)
@@ -23,10 +29,6 @@ interface TaskDao {
     @Delete
     suspend fun deleteTask(task: TaskEntity)
 
-    /**
-     * Returneaza task-urile nebifate cu deadline expirat intre [from] si [to].
-     * Folosit la catch-up penalty: intervalul dintre ultima sesiune si acum.
-     */
     @Query(
         "SELECT * FROM tasks " +
         "WHERE isCompleted = 0 " +

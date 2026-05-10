@@ -14,11 +14,12 @@ class SoundPlayer(context: Context) {
         ToneGenerator(AudioManager.STREAM_NOTIFICATION, 70)
     }.getOrNull()
 
-    fun playTaskComplete() = play(ToneGenerator.TONE_PROP_BEEP, 130)
-    fun playLevelUp()      = play(ToneGenerator.TONE_CDMA_ABBR_INTERCEPT, 450)
-    fun playPenalty()      = play(ToneGenerator.TONE_PROP_NACK, 320)
-    fun playHpRegen()      = play(ToneGenerator.TONE_PROP_ACK, 180)
-    fun playAchievement()  = play(ToneGenerator.TONE_CDMA_SOFT_ERROR_LITE, 550)
+    fun playTaskComplete() = play(ToneGenerator.TONE_PROP_BEEP,              130)
+    fun playLevelUp()      = play(ToneGenerator.TONE_CDMA_ABBR_INTERCEPT,    450)
+    fun playPenalty()      = play(ToneGenerator.TONE_PROP_NACK,              320)
+    fun playHpRegen()      = play(ToneGenerator.TONE_PROP_ACK,               180)
+    fun playAchievement()  = play(ToneGenerator.TONE_CDMA_SOFT_ERROR_LITE,   550)
+    fun playXpTick()       = play(ToneGenerator.TONE_PROP_BEEP2,              45)
 
     private fun play(tone: Int, durationMs: Int) =
         runCatching { toneGen?.startTone(tone, durationMs) }
