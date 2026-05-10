@@ -61,7 +61,12 @@ import com.example.leveluplife.ui.components.DungeonBox
 import com.example.leveluplife.ui.components.DungeonDivider
 import com.example.leveluplife.ui.components.DungeonSectionHeader
 import com.example.leveluplife.ui.components.MusicState
+import com.example.leveluplife.ui.components.PixelAddIcon
+import com.example.leveluplife.ui.components.PixelIconButton
+import com.example.leveluplife.ui.components.PixelMusicIcon
 import com.example.leveluplife.ui.components.PixelParticles
+import com.example.leveluplife.ui.components.PixelSortIcon
+import com.example.leveluplife.ui.components.PixelTemplatesIcon
 import com.example.leveluplife.ui.components.ScanlineOverlay
 import com.example.leveluplife.ui.components.SoundPlayer
 import com.example.leveluplife.ui.components.TaskItem
@@ -205,36 +210,31 @@ fun MainScreen(viewModel: MainViewModel, onOpenStats: () -> Unit = {}) {
                 DungeonSectionHeader(title = "QUEST LOG (${uiState.tasks.size})", modifier = Modifier.weight(1f))
                 Spacer(modifier = Modifier.padding(horizontal = 2.dp))
                 // Sort button
-                Text(
-                    text = "[=]",
-                    fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                    color = PixelYellow,
-                    modifier = Modifier
-                        .border(1.dp, PixelYellow.copy(alpha = 0.5f))
-                        .clickable { showSortMenu = !showSortMenu }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+                PixelIconButton(
+                    onClick = { showSortMenu = !showSortMenu },
+                    borderColor = PixelYellow.copy(alpha = if (showSortMenu) 1f else 0.5f),
+                    background = if (showSortMenu) PixelYellow.copy(alpha = 0.15f) else Color.Transparent
+                ) {
+                    PixelSortIcon(color = PixelYellow)
+                }
                 Spacer(modifier = Modifier.padding(horizontal = 2.dp))
                 // Templates button
-                Text(
-                    text = "[T]",
-                    fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                    color = PixelGold,
-                    modifier = Modifier
-                        .border(1.dp, PixelGold.copy(alpha = 0.5f))
-                        .clickable { showTemplates = !showTemplates }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+                PixelIconButton(
+                    onClick = { showTemplates = !showTemplates },
+                    borderColor = PixelGold.copy(alpha = if (showTemplates) 1f else 0.5f),
+                    background = if (showTemplates) PixelGold.copy(alpha = 0.15f) else Color.Transparent
+                ) {
+                    PixelTemplatesIcon(color = PixelGold)
+                }
                 Spacer(modifier = Modifier.padding(horizontal = 2.dp))
-                Text(
-                    text = "[+]",
-                    fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                    color = PixelBlack,
-                    modifier = Modifier
-                        .background(PixelGreen)
-                        .clickable { showAddDialog = true }
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                )
+                // Add button
+                PixelIconButton(
+                    onClick = { showAddDialog = true },
+                    borderColor = PixelGreen,
+                    background = PixelGreen
+                ) {
+                    PixelAddIcon(color = PixelBlack)
+                }
             }
 
             // Sort dropdown
@@ -481,15 +481,16 @@ private fun DungeonHeader(onOpenStats: () -> Unit, musicState: MusicState) {
                 fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = PixelGold,
                 modifier = Modifier.border(1.dp, PixelGold.copy(alpha = 0.5f)).clickable { onOpenStats() }.padding(horizontal = 8.dp, vertical = 2.dp)
             )
-            Text(
-                text = if (musicState.isEnabled) "[MU]" else "[mu]",
-                fontFamily = FontFamily.Monospace, fontSize = 10.sp,
-                color = if (musicState.isEnabled) PixelCyan else PixelGray,
-                modifier = Modifier
-                    .border(1.dp, if (musicState.isEnabled) PixelCyan.copy(alpha = 0.5f) else PixelGray.copy(alpha = 0.3f))
-                    .clickable { musicState.toggle() }
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            )
+            PixelIconButton(
+                onClick = { musicState.toggle() },
+                borderColor = if (musicState.isEnabled) PixelCyan.copy(alpha = 0.5f) else PixelGray.copy(alpha = 0.3f)
+            ) {
+                PixelMusicIcon(
+                    enabled = musicState.isEnabled,
+                    color = if (musicState.isEnabled) PixelCyan else PixelGray,
+                    iconSize = 13.dp
+                )
+            }
         }
         Spacer(modifier = Modifier.height(2.dp))
         Text("==========================", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = PixelGreen.copy(alpha = 0.40f), textAlign = TextAlign.Center)
